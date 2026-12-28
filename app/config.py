@@ -1,0 +1,41 @@
+"""Application configuration loaded from environment variables."""
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Runtime settings with self-contained SQLite fallback for local dev/tests."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_name: str = "Real-Time Supply Chain & Vendor Chokepoint API"
+    app_version: str = "0.1.0"
+
+    # Defaults to local async SQLite when DATABASE_URL is not set.
+    database_url: str = "sqlite+aiosqlite:///./chokepoint.db"
+
+    # Header value required on all /v1/* endpoints via X-API-Key.
+    api_key: str = "dev-chokepoint-key"
+
+    # Keep live external connector polling disabled by default.
+    live_ingestion_enabled: bool = False
+
+    # Populate NVDA, AAPL, TSLA sample supply chains when DB starts empty.
+    auto_seed_mock_data: bool = True
+
+    # Anomaly normalization thresholds used by live_ingestor.
+    port_dwell_threshold_days: float = 3.5
+    port_high_dwell_threshold_days: float = 4.0
+    port_critical_dwell_threshold_days: float = 6.0
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return cached settings instance."""
+    return Settings()

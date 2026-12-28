@@ -1,0 +1,296 @@
+"""Orchestrator for BaseConnector ingestion, anomaly normalization, and CLI runs."""
+
+import argparse
+import asyncio
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import Settings, get_settings
+from app.connectors.base import BaseConnector
+from app.connectors.mock_port_tracker import MockPortTrackerConnector
+from app.database import dispose_engine, get_session_factory, init_db
+from app.models import Company, DisruptionEvent, IngestionRun, LogisticsNode
+from app.schemas import RawDisruptionPayload, SeverityLevel, WebhookIngestRequest
+
+
+def build_default_connectors() -> list[BaseConnector]:
+    """Return registered connectors.
+
+    Add ``reverse-api-engineer`` client adapters here after wrapping them in
+    ``BaseConnector`` subclasses under ``app/connectors/``.
+    """
+    return [MockPortTrackerConnector()]
+
+
+def classify_anomaly_severity(
+    payload: RawDisruptionPayload,
+    settings: Settings | None = None,
+) -> SeverityLevel | None:
+    """Normalize a candidate payload into a severity level, or None if nominal."""
+    cfg = settings or get_settings()
+    metrics = payload.metrics or {}
+
+    if "dwell_days" in metrics:
+        dwell_days = float(metrics["dwell_days"])
+        if dwell_days <= cfg.port_dwell_threshold_days:
+            return None
+        if dwell_days >= cfg.port_critical_dwell_threshold_days:
+            return "critical"
+        if dwell_days >= cfg.port_high_dwell_threshold_days:
+            return "high"
+        return "medium"
+
+    if metrics.get("unplanned_outage") is True:
+        affected_mw = float(metrics.get("affected_mw", 0) or 0)
+        if affected_mw >= 300:
+            return "critical"
+        if affected_mw >= 100:
+            return "high"
+        return "medium"
+
+    if payload.severity is not None:
+        return payload.severity
+
+    # Default severity for unstructured alerts or non-metric anomalies.
+    return "medium"
+
+
+def infer_event_type_and_severity(req: WebhookIngestRequest) -> tuple[str, SeverityLevel]:
+    """Infer structured event_type and severity for raw unstructured webhooks."""
+    text = (req.summary or req.text or "").lower()
+
+    event_type = req.event_type
+    if not event_type:
+        if any(k in text for k in ("typhoon", "port", "vessel", "dwell", "congestion", "berth")):
+            event_type = "port_congestion"
+        elif any(k in text for k in ("outage", "blackout", "substation", "grid", "power")):
+            event_type = "power_outage"
+        elif any(k in text for k in ("customs", "tariff", "manifest", "inspection")):
+            event_type = "customs_delay"
+        elif any(k in text for k in ("permit", "safety", "chemical", "shutdown")):
+            event_type = "regulatory_shutdown"
+        else:
+            event_type = "operational_disruption"
+
+    severity: SeverityLevel
+    if req.severity is not None:
+        severity = req.severity
+    elif any(k in text for k in ("critical", "halt", "force majeure", "shutdown", "explosion")):
+        severity = "critical"
+    elif any(k in text for k in ("severe", "high", "typhoon", "outage", "major")):
+        severity = "high"
+    elif any(k in text for k in ("minor", "low", "advisory")):
+        severity = "low"
+    else:
+        severity = "medium"
+
+    return event_type, severity
+
+
+async def resolve_entities(
+    session: AsyncSession,
+    *,
+    logistics_node_name: str | None = None,
+    hub_code: str | None = None,
+    company_name: str | None = None,
+    ticker: str | None = None,
+    free_text: str | None = None,
+) -> tuple[LogisticsNode | None, Company | None]:
+    """Match an incoming disruption to existing LogisticsNode and Company rows."""
+    node: LogisticsNode | None = None
+    company: Company | None = None
+
+    if hub_code:
+        res = await session.execute(
+            select(LogisticsNode).where(LogisticsNode.hub_code == hub_code.strip().upper())
+        )
+        node = res.scalar_one_or_none()
+
+    if node is None and logistics_node_name:
+        res = await session.execute(
+            select(LogisticsNode).where(LogisticsNode.name.ilike(logistics_node_name.strip()))
+        )
+        node = res.scalar_one_or_none()
+
+    if ticker:
+        res = await session.execute(
+            select(Company).where(Company.ticker == ticker.strip().upper())
+        )
+        company = res.scalar_one_or_none()
+
+    if company is None and company_name:
+        res = await session.execute(
+            select(Company).where(Company.name.ilike(company_name.strip()))
+        )
+        company = res.scalar_one_or_none()
+
+    # Fallback entity matching from unstructured text.
+    if free_text and (node is None or company is None):
+        lower_text = free_text.lower()
+        if node is None:
+            all_nodes = (await session.execute(select(LogisticsNode))).scalars().all()
+            for candidate in all_nodes:
+                if candidate.name.lower() in lower_text or (
+                    candidate.hub_code and candidate.hub_code.lower() in lower_text
+                ):
+                    node = candidate
+                    break
+        if company is None:
+            all_companies = (await session.execute(select(Company))).scalars().all()
+            for candidate in all_companies:
+                if candidate.name.lower() in lower_text or (
+                    candidate.ticker and f" {candidate.ticker.lower()} " in f" {lower_text} "
+                ):
+                    company = candidate
+                    break
+
+    return node, company
+
+
+async def persist_disruption(
+    session: AsyncSession,
+    *,
+    payload: RawDisruptionPayload,
+    severity: SeverityLevel,
+) -> tuple[DisruptionEvent, bool]:
+    """Persist a normalized disruption event idempotently.
+
+    Returns ``(event, created)``.
+    """
+    if payload.external_event_id:
+        existing_res = await session.execute(
+            select(DisruptionEvent).where(
+                DisruptionEvent.source == payload.source,
+                DisruptionEvent.external_event_id == payload.external_event_id,
+            )
+        )
+        existing = existing_res.scalar_one_or_none()
+        if existing is not None:
+            return existing, False
+
+    node, company = await resolve_entities(
+        session,
+        logistics_node_name=payload.logistics_node_name,
+        hub_code=payload.hub_code,
+        company_name=payload.company_name,
+        ticker=payload.ticker,
+        free_text=payload.summary,
+    )
+
+    event = DisruptionEvent(
+        logistics_node_id=node.id if node else None,
+        affected_company_id=company.id if company else None,
+        severity=severity,
+        event_type=payload.event_type,
+        summary=payload.summary,
+        source=payload.source,
+        external_event_id=payload.external_event_id,
+        is_active=True,
+        raw_payload=payload.raw_payload or payload.metrics or None,
+        detected_at=payload.detected_at,
+    )
+    session.add(event)
+    await session.flush()
+    return event, True
+
+
+async def run_ingestion(
+    session: AsyncSession,
+    connectors: list[BaseConnector] | None = None,
+    settings: Settings | None = None,
+) -> list[IngestionRun]:
+    """Execute connectors, normalize anomalies, and record IngestionRun entries."""
+    cfg = settings or get_settings()
+    active_connectors = connectors if connectors is not None else build_default_connectors()
+    runs: list[IngestionRun] = []
+
+    for connector in active_connectors:
+        run = IngestionRun(
+            source_name=connector.source_name,
+            connector_name=connector.connector_name,
+            status="running",
+            records_fetched=0,
+            disruptions_ingested=0,
+            started_at=datetime.now(timezone.utc),
+        )
+        session.add(run)
+        await session.flush()
+
+        try:
+            events = await connector.fetch_events()
+            run.records_fetched = len(events)
+            ingested = 0
+            for item in events:
+                severity = classify_anomaly_severity(item, cfg)
+                if severity is None:
+                    continue
+                _event, created = await persist_disruption(
+                    session,
+                    payload=item,
+                    severity=severity,
+                )
+                if created:
+                    ingested += 1
+            run.disruptions_ingested = ingested
+            run.status = "success"
+        except Exception as exc:  # pragma: no cover - verified in error handling path
+            run.status = "failed"
+            run.error_message = str(exc)
+        finally:
+            run.finished_at = datetime.now(timezone.utc)
+            await session.commit()
+            await session.refresh(run)
+            runs.append(run)
+
+    return runs
+
+
+async def _cli_main(dry_run: bool = False) -> None:
+    if dry_run:
+        connectors = build_default_connectors()
+        cfg = get_settings()
+        for connector in connectors:
+            events = await connector.fetch_events()
+            anomalies = [
+                (ev.external_event_id, ev.logistics_node_name, classify_anomaly_severity(ev, cfg))
+                for ev in events
+                if classify_anomaly_severity(ev, cfg) is not None
+            ]
+            print(
+                f"[dry-run] connector={connector.connector_name} "
+                f"fetched={len(events)} anomalies={len(anomalies)} details={anomalies}"
+            )
+        return
+
+    from app.services.ingestion_mock import seed_mock_data
+
+    await init_db()
+    session_factory = get_session_factory()
+    async with session_factory() as session:
+        await seed_mock_data(session, only_if_empty=True)
+        runs = await run_ingestion(session)
+        for run in runs:
+            print(
+                f"run_id={run.id} source={run.source_name} status={run.status} "
+                f"fetched={run.records_fetched} ingested={run.disruptions_ingested}"
+            )
+    await dispose_engine()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Run registered supply chain ingestion connectors on demand."
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Fetch and classify anomalies without writing to the database.",
+    )
+    args = parser.parse_args()
+    asyncio.run(_cli_main(dry_run=args.dry_run))
+
+
+if __name__ == "__main__":
+    main()

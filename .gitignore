@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Local DB & secrets
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+.env
+.env.*
+!.env.example
+
+# Reverse API Engineer captures / sensitive auth artifacts
+.reverse-api/
+*.har
+*cookies*.json
+*session*.json
+
+# OS
+.DS_Store
