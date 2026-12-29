@@ -65,6 +65,9 @@ python -m app.services.live_ingestor --dry-run
 # Dry-run specific connectors via repeatable --connector flags
 python -m app.services.live_ingestor --connector nws_weather_alerts --connector sec_edgar_filings --dry-run
 
+# Expand from the 3-ticker starter graph to 18 tickers & 14 shared hubs across 4 sectors
+python -m app.services.watchlist_catalog
+
 # Persist anomalies from configured connectors (defaults to mock_port_tracker)
 python -m app.services.live_ingestor
 ```

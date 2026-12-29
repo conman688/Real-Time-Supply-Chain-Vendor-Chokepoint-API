@@ -60,6 +60,10 @@ async def lifespan(application: FastAPI):
         session_factory = get_session_factory()
         async with session_factory() as session:
             await seed_mock_data(session, only_if_empty=True)
+            if settings.seed_extended_watchlist:
+                from app.services.watchlist_catalog import seed_extended_watchlist
+
+                await seed_extended_watchlist(session)
     scheduler = IngestionScheduler(settings=settings)
     application.state.scheduler = scheduler
     scheduler.start()

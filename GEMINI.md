@@ -35,6 +35,7 @@ app/
     ingestion_mock.py      # Idempotent seeder for NVDA, AAPL, TSLA
     live_ingestor.py       # CONNECTOR_REGISTRY, anomaly rules, persistence, CLI entrypoint
     scheduler.py           # Opt-in single-flight asyncio IngestionScheduler
+    watchlist_catalog.py   # Opt-in 18-ticker, 14-hub shared chokepoint graph loader & EXTENDED_SEC_CIKS
 alembic/
   env.py                   # Async Alembic environment (SQLite batch mode + PostgreSQL asyncpg)
   versions/
@@ -119,6 +120,9 @@ python -m app.services.live_ingestor --list-connectors
 # Dry-run default or explicitly selected connectors (no DB writes)
 python -m app.services.live_ingestor --dry-run
 python -m app.services.live_ingestor --connector nws_weather_alerts --dry-run
+
+# Load extended 18-ticker, 14-hub shared chokepoint graph (idempotent)
+python -m app.services.watchlist_catalog
 
 # Run live ingestion orchestrator on demand
 python -m app.services.live_ingestor

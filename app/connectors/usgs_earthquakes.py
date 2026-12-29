@@ -35,6 +35,12 @@ DEFAULT_SEISMIC_NODES: tuple[MonitoredSeismicNode, ...] = (
     MonitoredSeismicNode("Port of Los Angeles", "USLAX", "US", 33.7361, -118.2630, 250.0),
     MonitoredSeismicNode("ERCOT Central Grid", "ERCOT-C", "US", 30.2672, -97.7431, 300.0),
     MonitoredSeismicNode("Port of Rotterdam", "NLRTM", "NL", 51.9244, 4.4777, 300.0),
+    MonitoredSeismicNode("Port of Busan", "KRPUS", "KR", 35.1028, 129.0403, 250.0),
+    MonitoredSeismicNode("Port of Singapore", "SGSIN", "SG", 1.2644, 103.8220, 300.0),
+    MonitoredSeismicNode("Penang Semiconductor Hub", "MYPEN", "MY", 5.3292, 100.2819, 250.0),
+    MonitoredSeismicNode("Hyderabad Pharma Corridor", "INHYD", "IN", 17.3850, 78.4867, 250.0),
+    MonitoredSeismicNode("Port of Antwerp", "BEANR", "BE", 51.2667, 4.4000, 300.0),
+    MonitoredSeismicNode("Port of Savannah", "USSAV", "US", 32.0809, -81.0912, 250.0),
 )
 
 

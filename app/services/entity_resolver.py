@@ -41,6 +41,12 @@ NODE_ALIASES: dict[str, tuple[str, ...]] = {
     "Port of Shanghai": ("shanghai port", "yangshan", "cnsha"),
     "Port of Yantian": ("yantian", "shenzhen yantian", "cnytn"),
     "ERCOT Central Grid": ("ercot", "ercot central", "austin grid", "austin substation", "ercot-c"),
+    "Port of Busan": ("busan", "busan port", "pusan", "krpus"),
+    "Port of Singapore": ("singapore port", "tuas port", "malacca strait", "sgsin"),
+    "Penang Semiconductor Hub": ("penang", "bayan lepas", "penang osat", "mypen"),
+    "Hyderabad Pharma Corridor": ("hyderabad", "genome valley", "inhyd"),
+    "Port of Antwerp": ("antwerp", "antwerp-bruges", "beanr"),
+    "Port of Savannah": ("savannah", "garden city terminal", "ussav"),
 }
 
 COMPANY_ALIASES: dict[str, tuple[str, ...]] = {
@@ -56,6 +62,13 @@ COMPANY_ALIASES: dict[str, tuple[str, ...]] = {
     "Fremont Battery Pack Integrations": ("fremont battery", "fremont packs"),
     "Atacama Lithium Refining Corp.": ("atacama lithium",),
     "Nagoya SiC Inverter Components KK": ("nagoya sic", "nagoya inverter"),
+    "Busan HBM Memory Packaging Co.": ("busan hbm", "hbm packaging"),
+    "Penang OSAT Test & Assembly Sdn. Bhd.": ("penang osat", "penang assembly"),
+    "Tokyo Wafer Silicon Materials KK": ("tokyo wafer", "tokyo silicon"),
+    "Midwest EV Powertrain Cells LLC": ("midwest ev cells", "savannah battery"),
+    "Hyderabad Active API Synthesis Pvt.": ("hyderabad api", "hyderabad synthesis"),
+    "Antwerp Sterile Vial & Excipient NV": ("antwerp vial", "antwerp sterile"),
+    "Malacca Cold-Chain Logistics Pte.": ("malacca cold chain", "singapore cold chain"),
 }
 
 _PUNCT_RE = re.compile(r"[^a-z0-9]+")

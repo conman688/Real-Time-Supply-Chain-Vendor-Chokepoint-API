@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     # Populate NVDA, AAPL, TSLA sample supply chains when DB starts empty.
     auto_seed_mock_data: bool = True
 
+    # Opt-in: expand the starter 3-ticker graph to all 18 tickers & 14 shared hubs on startup.
+    seed_extended_watchlist: bool = False
+
     # Anomaly normalization thresholds used by live_ingestor.
     port_dwell_threshold_days: float = 3.5
     port_high_dwell_threshold_days: float = 4.0
