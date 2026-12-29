@@ -2,26 +2,77 @@
 
 import argparse
 import asyncio
+import inspect
 from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
-from app.connectors.base import BaseConnector
-from app.connectors.mock_port_tracker import MockPortTrackerConnector
+from app.connectors import (
+    BaseConnector,
+    MockPortTrackerConnector,
+    NWSWeatherAlertsConnector,
+    SECEdgarFilingsConnector,
+)
 from app.database import dispose_engine, get_session_factory, init_db
 from app.models import Company, DisruptionEvent, IngestionRun, LogisticsNode
 from app.schemas import RawDisruptionPayload, SeverityLevel, WebhookIngestRequest
+from app.services.entity_resolver import resolve_entities_with_confidence
 
 
-def build_default_connectors() -> list[BaseConnector]:
-    """Return registered connectors.
+CONNECTOR_REGISTRY: dict[str, type[BaseConnector]] = {
+    "mock_port_tracker": MockPortTrackerConnector,
+    "nws_weather_alerts": NWSWeatherAlertsConnector,
+    "sec_edgar_filings": SECEdgarFilingsConnector,
+}
 
-    Add ``reverse-api-engineer`` client adapters here after wrapping them in
-    ``BaseConnector`` subclasses under ``app/connectors/``.
+
+def _instantiate_connector(
+    connector_cls: type[BaseConnector],
+    settings: Settings,
+) -> BaseConnector:
+    sig = inspect.signature(connector_cls)
+    params = sig.parameters
+    accepts_settings = (
+        "settings" in params
+        and params["settings"].kind
+        in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        )
+    ) or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    if accepts_settings:
+        return connector_cls(settings=settings)
+    return connector_cls()
+
+
+def build_default_connectors(
+    settings: Settings | None = None,
+    connector_names: list[str] | None = None,
+) -> list[BaseConnector]:
+    """Instantiate connectors from explicit names or settings.enabled_connectors.
+
+    Add ``reverse-api-engineer`` client adapters to ``CONNECTOR_REGISTRY`` after
+    wrapping them in ``BaseConnector`` subclasses under ``app/connectors/``.
     """
-    return [MockPortTrackerConnector()]
+    cfg = settings or get_settings()
+    if connector_names is not None:
+        raw_names = [name.strip() for name in connector_names if name.strip()]
+    else:
+        raw_names = [part.strip() for part in cfg.enabled_connectors.split(",") if part.strip()]
+
+    # Deduplicate while preserving order so repeated flags/entries run once.
+    selected_names = list(dict.fromkeys(raw_names))
+
+    connectors: list[BaseConnector] = []
+    for name in selected_names:
+        connector_cls = CONNECTOR_REGISTRY.get(name)
+        if connector_cls is None:
+            available = ", ".join(CONNECTOR_REGISTRY.keys())
+            raise ValueError(f"Unknown connector '{name}'. Available connectors: {available}")
+        connectors.append(_instantiate_connector(connector_cls, cfg))
+    return connectors
 
 
 def classify_anomaly_severity(
@@ -99,54 +150,15 @@ async def resolve_entities(
     free_text: str | None = None,
 ) -> tuple[LogisticsNode | None, Company | None]:
     """Match an incoming disruption to existing LogisticsNode and Company rows."""
-    node: LogisticsNode | None = None
-    company: Company | None = None
-
-    if hub_code:
-        res = await session.execute(
-            select(LogisticsNode).where(LogisticsNode.hub_code == hub_code.strip().upper())
-        )
-        node = res.scalar_one_or_none()
-
-    if node is None and logistics_node_name:
-        res = await session.execute(
-            select(LogisticsNode).where(LogisticsNode.name.ilike(logistics_node_name.strip()))
-        )
-        node = res.scalar_one_or_none()
-
-    if ticker:
-        res = await session.execute(
-            select(Company).where(Company.ticker == ticker.strip().upper())
-        )
-        company = res.scalar_one_or_none()
-
-    if company is None and company_name:
-        res = await session.execute(
-            select(Company).where(Company.name.ilike(company_name.strip()))
-        )
-        company = res.scalar_one_or_none()
-
-    # Fallback entity matching from unstructured text.
-    if free_text and (node is None or company is None):
-        lower_text = free_text.lower()
-        if node is None:
-            all_nodes = (await session.execute(select(LogisticsNode))).scalars().all()
-            for candidate in all_nodes:
-                if candidate.name.lower() in lower_text or (
-                    candidate.hub_code and candidate.hub_code.lower() in lower_text
-                ):
-                    node = candidate
-                    break
-        if company is None:
-            all_companies = (await session.execute(select(Company))).scalars().all()
-            for candidate in all_companies:
-                if candidate.name.lower() in lower_text or (
-                    candidate.ticker and f" {candidate.ticker.lower()} " in f" {lower_text} "
-                ):
-                    company = candidate
-                    break
-
-    return node, company
+    result = await resolve_entities_with_confidence(
+        session,
+        logistics_node_name=logistics_node_name,
+        hub_code=hub_code,
+        company_name=company_name,
+        ticker=ticker,
+        free_text=free_text,
+    )
+    return result.node, result.company
 
 
 async def persist_disruption(
@@ -200,10 +212,15 @@ async def run_ingestion(
     session: AsyncSession,
     connectors: list[BaseConnector] | None = None,
     settings: Settings | None = None,
+    connector_names: list[str] | None = None,
 ) -> list[IngestionRun]:
     """Execute connectors, normalize anomalies, and record IngestionRun entries."""
     cfg = settings or get_settings()
-    active_connectors = connectors if connectors is not None else build_default_connectors()
+    active_connectors = (
+        connectors
+        if connectors is not None
+        else build_default_connectors(settings=cfg, connector_names=connector_names)
+    )
     runs: list[IngestionRun] = []
 
     for connector in active_connectors:
@@ -247,10 +264,13 @@ async def run_ingestion(
     return runs
 
 
-async def _cli_main(dry_run: bool = False) -> None:
+async def _cli_main(
+    dry_run: bool = False,
+    connector_names: list[str] | None = None,
+) -> None:
+    cfg = get_settings()
     if dry_run:
-        connectors = build_default_connectors()
-        cfg = get_settings()
+        connectors = build_default_connectors(settings=cfg, connector_names=connector_names)
         for connector in connectors:
             events = await connector.fetch_events()
             anomalies = [
@@ -267,19 +287,21 @@ async def _cli_main(dry_run: bool = False) -> None:
     from app.services.ingestion_mock import seed_mock_data
 
     await init_db()
-    session_factory = get_session_factory()
-    async with session_factory() as session:
-        await seed_mock_data(session, only_if_empty=True)
-        runs = await run_ingestion(session)
-        for run in runs:
-            print(
-                f"run_id={run.id} source={run.source_name} status={run.status} "
-                f"fetched={run.records_fetched} ingested={run.disruptions_ingested}"
-            )
-    await dispose_engine()
+    try:
+        session_factory = get_session_factory()
+        async with session_factory() as session:
+            await seed_mock_data(session, only_if_empty=True)
+            runs = await run_ingestion(session, settings=cfg, connector_names=connector_names)
+            for run in runs:
+                print(
+                    f"run_id={run.id} source={run.source_name} status={run.status} "
+                    f"fetched={run.records_fetched} ingested={run.disruptions_ingested}"
+                )
+    finally:
+        await dispose_engine()
 
 
-def main() -> None:
+def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Run registered supply chain ingestion connectors on demand."
     )
@@ -288,8 +310,38 @@ def main() -> None:
         action="store_true",
         help="Fetch and classify anomalies without writing to the database.",
     )
+    parser.add_argument(
+        "--connector",
+        action="append",
+        dest="connectors",
+        default=None,
+        metavar="NAME",
+        help="Connector key to run (repeatable). Overrides ENABLED_CONNECTORS.",
+    )
+    parser.add_argument(
+        "--list-connectors",
+        action="store_true",
+        help="Print registered connector keys and exit without running ingestion.",
+    )
+    return parser
+
+
+def main() -> None:
+    parser = build_arg_parser()
     args = parser.parse_args()
-    asyncio.run(_cli_main(dry_run=args.dry_run))
+
+    if args.list_connectors:
+        cfg = get_settings()
+        enabled = {part.strip() for part in cfg.enabled_connectors.split(",") if part.strip()}
+        for key, connector_cls in CONNECTOR_REGISTRY.items():
+            status_label = " [enabled]" if key in enabled else ""
+            print(f"{key} ({connector_cls.connector_name}){status_label}")
+        return
+
+    try:
+        asyncio.run(_cli_main(dry_run=args.dry_run, connector_names=args.connectors))
+    except ValueError as exc:
+        parser.error(str(exc))
 
 
 if __name__ == "__main__":

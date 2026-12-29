@@ -197,3 +197,34 @@ class IngestionRunRead(BaseModel):
 class IngestionRunsResponse(BaseModel):
     count: int
     runs: list[IngestionRunRead]
+
+
+class CompanyRead(BaseModel):
+    id: int
+    ticker: str | None = None
+    name: str
+    entity_type: str
+    sector: str | None = None
+    country: str
+    primary_node: str | None = None
+
+
+class CompaniesResponse(BaseModel):
+    count: int
+    companies: list[CompanyRead]
+
+
+class LogisticsNodeRead(BaseModel):
+    id: int
+    name: str
+    node_type: str
+    country: str
+    hub_code: str | None = None
+    region: str | None = None
+    active_disruptions_count: int
+    linked_companies_count: int
+
+
+class NodesResponse(BaseModel):
+    count: int
+    nodes: list[LogisticsNodeRead]

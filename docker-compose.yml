@@ -1,0 +1,40 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-chokepoint}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chokepoint}
+      POSTGRES_DB: ${POSTGRES_DB:-chokepoint}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-chokepoint} -d ${POSTGRES_DB:-chokepoint}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${API_PORT:-8000}:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-chokepoint}:${POSTGRES_PASSWORD:-chokepoint}@db:5432/${POSTGRES_DB:-chokepoint}
+      API_KEY: ${API_KEY:-dev-chokepoint-key}
+      LIVE_INGESTION_ENABLED: ${LIVE_INGESTION_ENABLED:-false}
+      AUTO_SEED_MOCK_DATA: ${AUTO_SEED_MOCK_DATA:-true}
+      ENABLED_CONNECTORS: ${ENABLED_CONNECTORS:-mock_port_tracker}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/openapi.json', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  postgres_data:

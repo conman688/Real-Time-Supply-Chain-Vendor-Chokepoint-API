@@ -34,6 +34,16 @@ class Settings(BaseSettings):
     port_high_dwell_threshold_days: float = 4.0
     port_critical_dwell_threshold_days: float = 6.0
 
+    # Comma-separated connector keys loaded by build_default_connectors().
+    # Opt into external zero-key connectors explicitly (e.g. "mock_port_tracker,nws_weather_alerts,sec_edgar_filings").
+    enabled_connectors: str = "mock_port_tracker"
+
+    # Required descriptive User-Agent strings for official public APIs (NOAA/NWS & SEC EDGAR).
+    http_user_agent: str = "SupplyChainChokepointAPI/0.1 (contact@example.com)"
+    sec_user_agent: str = "SupplyChainChokepointAPI/0.1 (contact@example.com)"
+    http_timeout_seconds: float = 15.0
+    sec_max_filings_per_ticker: int = 10
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

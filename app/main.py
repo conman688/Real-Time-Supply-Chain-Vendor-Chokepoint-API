@@ -6,17 +6,22 @@ from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.config import Settings, get_settings
 from app.database import dispose_engine, get_db, get_session_factory, init_db
-from app.models import Company, IngestionRun, LogisticsNode
+from app.models import Company, DisruptionEvent, IngestionRun, LogisticsNode
 from app.schemas import (
     AlertsFeedResponse,
+    CompaniesResponse,
+    CompanyRead,
     ExposureResponse,
     IngestionRunRead,
     IngestionRunsResponse,
+    LogisticsNodeRead,
+    NodesResponse,
     RawDisruptionPayload,
     SeverityLevel,
     WebhookIngestRequest,
@@ -204,6 +209,136 @@ def create_app() -> FastAPI:
         rows = (await session.execute(stmt)).scalars().all()
         runs = [IngestionRunRead.model_validate(row) for row in rows]
         return IngestionRunsResponse(count=len(runs), runs=runs)
+
+    @application.get(
+        "/v1/companies",
+        response_model=CompaniesResponse,
+        summary="List tracked public companies and private suppliers",
+        dependencies=[Depends(verify_api_key)],
+    )
+    async def list_companies(
+        entity_type: Annotated[
+            str | None,
+            Query(description="Filter by entity type (e.g., public_company, private_supplier)."),
+        ] = None,
+        sector: Annotated[
+            str | None,
+            Query(description="Filter by industry sector."),
+        ] = None,
+        has_ticker: Annotated[
+            bool | None,
+            Query(description="Filter for entities with (true) or without (false) a public ticker."),
+        ] = None,
+        session: AsyncSession = Depends(get_db),
+    ) -> CompaniesResponse:
+        stmt = (
+            select(Company)
+            .options(selectinload(Company.primary_node))
+            .order_by(Company.id.asc())
+        )
+        if entity_type and entity_type.strip():
+            stmt = stmt.where(func.lower(Company.entity_type) == entity_type.strip().lower())
+        if sector and sector.strip():
+            stmt = stmt.where(func.lower(Company.sector) == sector.strip().lower())
+        if has_ticker is True:
+            stmt = stmt.where(Company.ticker.is_not(None))
+        elif has_ticker is False:
+            stmt = stmt.where(Company.ticker.is_(None))
+
+        rows = (await session.execute(stmt)).scalars().all()
+        companies = [
+            CompanyRead(
+                id=company.id,
+                ticker=company.ticker,
+                name=company.name,
+                entity_type=company.entity_type,
+                sector=company.sector,
+                country=company.country,
+                primary_node=company.primary_node.name if company.primary_node else None,
+            )
+            for company in rows
+        ]
+        return CompaniesResponse(count=len(companies), companies=companies)
+
+    @application.get(
+        "/v1/nodes",
+        response_model=NodesResponse,
+        summary="List tracked logistics chokepoint nodes with active disruption and company counts",
+        dependencies=[Depends(verify_api_key)],
+    )
+    async def list_nodes(
+        node_type: Annotated[
+            str | None,
+            Query(description="Filter by node type (e.g., port, fab_cluster, power_grid)."),
+        ] = None,
+        country: Annotated[
+            str | None,
+            Query(description="Filter by two-letter ISO country code."),
+        ] = None,
+        session: AsyncSession = Depends(get_db),
+    ) -> NodesResponse:
+        active_disruptions_subq = (
+            select(
+                DisruptionEvent.logistics_node_id.label("node_id"),
+                func.count(DisruptionEvent.id).label("active_disruptions_count"),
+            )
+            .where(
+                DisruptionEvent.logistics_node_id.is_not(None),
+                DisruptionEvent.is_active.is_(True),
+            )
+            .group_by(DisruptionEvent.logistics_node_id)
+            .subquery()
+        )
+        linked_companies_subq = (
+            select(
+                Company.primary_node_id.label("node_id"),
+                func.count(Company.id).label("linked_companies_count"),
+            )
+            .where(Company.primary_node_id.is_not(None))
+            .group_by(Company.primary_node_id)
+            .subquery()
+        )
+
+        stmt = (
+            select(
+                LogisticsNode,
+                func.coalesce(active_disruptions_subq.c.active_disruptions_count, 0).label(
+                    "active_disruptions_count"
+                ),
+                func.coalesce(linked_companies_subq.c.linked_companies_count, 0).label(
+                    "linked_companies_count"
+                ),
+            )
+            .outerjoin(
+                active_disruptions_subq,
+                LogisticsNode.id == active_disruptions_subq.c.node_id,
+            )
+            .outerjoin(
+                linked_companies_subq,
+                LogisticsNode.id == linked_companies_subq.c.node_id,
+            )
+            .order_by(LogisticsNode.id.asc())
+        )
+        if node_type and node_type.strip():
+            stmt = stmt.where(func.lower(LogisticsNode.node_type) == node_type.strip().lower())
+        if country and country.strip():
+            stmt = stmt.where(func.upper(LogisticsNode.country) == country.strip().upper())
+
+        rows = (await session.execute(stmt)).all()
+        nodes = [
+            LogisticsNodeRead(
+                id=node.id,
+                name=node.name,
+                node_type=node.node_type,
+                country=node.country,
+                hub_code=node.hub_code,
+                region=node.region,
+                active_disruptions_count=int(active_count),
+                linked_companies_count=int(linked_count),
+            )
+            for node, active_count, linked_count in rows
+        ]
+        return NodesResponse(count=len(nodes), nodes=nodes)
 
     return application
 

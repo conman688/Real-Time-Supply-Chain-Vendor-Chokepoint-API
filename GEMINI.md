@@ -11,31 +11,57 @@ Project conventions, database schema rules, connector interface contract, `rever
 ## Repository Layout
 
 ```text
+.github/
+  workflows/
+    ci.yml                 # GitHub Actions CI (Python 3.12 pytest + live_ingestor CLI checks)
 app/
-  main.py                  # FastAPI entrypoint, auth dependency, /v1/* routes
-  config.py                # Pydantic settings (DATABASE_URL, API_KEY, flags)
+  main.py                  # FastAPI entrypoint, auth dependency, /v1/* routes (incl. discovery endpoints)
+  config.py                # Pydantic settings (DATABASE_URL, API_KEY, connector & HTTP flags)
   database.py              # Async SQLAlchemy engine, sessionmaker, init_db, get_db
   models.py                # ORM models (Company, LogisticsNode, SupplierRelationship, DisruptionEvent, IngestionRun)
-  schemas.py               # Pydantic v2 API & connector schemas (RawDisruptionPayload)
+  schemas.py               # Pydantic v2 API & connector schemas (RawDisruptionPayload, discovery responses)
   connectors/
-    base.py                # BaseConnector ABC contract
+    __init__.py            # Exports BaseConnector, MockPortTrackerConnector, NWSWeatherAlertsConnector, SECEdgarFilingsConnector
+    base.py                # BaseConnector ABC contract (async def fetch_events)
     mock_port_tracker.py   # Reference mock connector (ports + utility outage samples)
-    README.md              # reverse-api-engineer capture & integration guide
+    nws_weather_alerts.py  # Zero-key NOAA/NWS active weather alerts connector
+    sec_edgar_filings.py   # Zero-key SEC EDGAR submissions connector
+    README.md              # Built-in connectors & reverse-api-engineer capture/integration guide
   services/
+    entity_resolver.py     # normalize_entity_name() + resolve_entities_with_confidence()
     graph_resolver.py      # Multi-tier BFS traversal + weighted chokepoint risk score
     ingestion_mock.py      # Idempotent seeder for NVDA, AAPL, TSLA
-    live_ingestor.py       # Connector orchestrator, anomaly rules, CLI entrypoint
+    live_ingestor.py       # CONNECTOR_REGISTRY, anomaly rules, persistence, CLI entrypoint
 tests/
-  test_exposure_api.py     # End-to-end async pytest suite
+  test_exposure_api.py             # End-to-end async pytest suite (preserve exact contract)
+  test_connectors_and_resolver.py  # Offline connector, entity resolver, registry & discovery API tests
+Dockerfile                 # Slim Python 3.12 container image (single-worker uvicorn, /openapi.json healthcheck)
+docker-compose.yml         # Optional PostgreSQL 16 (asyncpg) + FastAPI local stack
+pyproject.toml             # Package metadata, runtime/dev dependencies, pytest config
 ```
 
 ## Schema & Data Rules
 
-1. **No hardcoded responses in route handlers.** Routes must query SQLAlchemy via `get_db`.
+1. **No hardcoded responses in route handlers.** Routes must query SQLAlchemy via `get_db`. This applies equally to `GET /v1/companies` and `GET /v1/nodes`, which must remain `X-API-Key`-protected and must not alter the exact `GET /v1/exposure/{ticker}` JSON contract.
 2. **Dynamic graph traversal.** `SupplierRelationship` represents directed edges (`customer_id -> supplier_id`). `tier` is computed dynamically via BFS depth from the requested ticker in `app/services/graph_resolver.py` with cycle protection.
 3. **Database compatibility.** Keep SQLAlchemy column types portable between PostgreSQL (`asyncpg`) and SQLite (`aiosqlite`). Always store timestamps as timezone-aware UTC datetimes.
 4. **Idempotency & dedup.** `DisruptionEvent` enforces uniqueness on `(source, external_event_id)` when `external_event_id` is present. Repeated runs of `ingestion_mock` or `live_ingestor` must not duplicate records.
-5. **Connector decoupling.** Connectors never import FastAPI routes or SQLAlchemy sessions directly; they return `list[RawDisruptionPayload]`. `app/services/live_ingestor.py` owns anomaly thresholding, entity/node resolution, persistence, and `IngestionRun` audit logging.
+5. **Connector decoupling.** Connectors never import FastAPI routes or SQLAlchemy sessions directly; they implement `BaseConnector.fetch_events()` and return `list[RawDisruptionPayload]`. `app/services/live_ingestor.py` owns anomaly thresholding, entity/node resolution, persistence, and `IngestionRun` audit logging.
+6. **Entity & node resolution.** `app/services/entity_resolver.py` provides `normalize_entity_name()` (lowercasing, punctuation stripping, `_LEGAL_SUFFIXES` removal) and `resolve_entities_with_confidence()` (priority matching across exact `hub_code`/`ticker`, exact/normalized name, `NODE_ALIASES`/`COMPANY_ALIASES`, `SequenceMatcher` + token-overlap fuzzy matching at `fuzzy_threshold=0.80`, and `free_text` fallback). `live_ingestor.resolve_entities()` delegates to `resolve_entities_with_confidence()` while preserving the `(node, company)` tuple return contract.
+
+## Built-in Connectors, Registry & Settings
+
+- **`CONNECTOR_REGISTRY` (`app/services/live_ingestor.py`)** maps connector keys to `BaseConnector` classes:
+  - `mock_port_tracker` → `MockPortTrackerConnector` (default offline deterministic samples)
+  - `nws_weather_alerts` → `NWSWeatherAlertsConnector` (zero-key NOAA/NWS alerts for `Port of Los Angeles` / `USLAX` and `ERCOT Central Grid` / `ERCOT-C`)
+  - `sec_edgar_filings` → `SECEdgarFilingsConnector` (zero-key SEC EDGAR submissions for `NVDA`, `AAPL`, `TSLA`, rate-limited to `<= 10 req/s`, deduped on `accessionNumber`)
+- **Offline testability:** External connectors accept optional `client: httpx.AsyncClient | None` and `transport: httpx.AsyncBaseTransport | httpx.BaseTransport | None` kwargs so unit tests can inject `httpx.MockTransport` without live network calls.
+- **Settings (`app/config.py`):**
+  - `ENABLED_CONNECTORS` (default `"mock_port_tracker"`): Comma-separated `CONNECTOR_REGISTRY` keys loaded by `build_default_connectors()`.
+  - `HTTP_USER_AGENT` (default `"SupplyChainChokepointAPI/0.1 (contact@example.com)"`): `User-Agent` header for NOAA/NWS requests.
+  - `SEC_USER_AGENT` (default `"SupplyChainChokepointAPI/0.1 (contact@example.com)"`): Mandatory descriptive `User-Agent` header for SEC EDGAR requests.
+  - `HTTP_TIMEOUT_SECONDS` (default `15.0`): Request timeout for external connectors.
+  - `SEC_MAX_FILINGS_PER_TICKER` (default `10`): Recent filings cap per tracked CIK.
 
 ## `reverse-api-engineer` Connector Workflow
 
@@ -76,9 +102,23 @@ uv pip install -e ".[dev]"
 # Run API server locally (defaults to SQLite ./chokepoint.db + auto-seed)
 uvicorn app.main:app --reload
 
+# List registered connectors in CONNECTOR_REGISTRY
+python -m app.services.live_ingestor --list-connectors
+
+# Dry-run default or explicitly selected connectors (no DB writes)
+python -m app.services.live_ingestor --dry-run
+python -m app.services.live_ingestor --connector nws_weather_alerts --dry-run
+
 # Run live ingestion orchestrator on demand
 python -m app.services.live_ingestor
 
-# Run full async test suite
+# Run full async test suite (offline, SQLite + MockTransport)
 pytest -v
+
+# Validate or run PostgreSQL 16 (asyncpg) + FastAPI Docker Compose stack
+docker compose config
+docker compose up --build
 ```
+
+- **CI (`.github/workflows/ci.yml`)** runs on `push` and `pull_request` to `main` with Python 3.12, executing `pytest -v`, `python -m app.services.live_ingestor --list-connectors`, and `python -m app.services.live_ingestor --dry-run` completely offline (`LIVE_INGESTION_ENABLED=false`, `ENABLED_CONNECTORS=mock_port_tracker`).
+- **Docker healthcheck:** FastAPI exposes `/openapi.json` for unauthenticated readiness probes; both `Dockerfile` and `docker-compose.yml` probe `http://127.0.0.1:8000/openapi.json` using Python `urllib.request`.
