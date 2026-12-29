@@ -1302,3 +1302,36 @@ async def test_fuzzy_webhook_matching_end_to_end_and_exposure_contract(
     nvda_after = (await api_client.get("/v1/exposure/NVDA", headers=API_HEADERS)).json()
     assert nvda_after["active_disruptions_count"] == 2
     assert nvda_after["overall_chokepoint_risk"] > nvda_before["overall_chokepoint_risk"]
+
+
+async def test_sec_acceptance_datetime_and_redundant_form_desc_omitted() -> None:
+    payload = _build_sec_submissions_payload(
+        company_name="NVIDIA Corporation",
+        rows=[
+            {
+                "accessionNumber": "0001045810-26-000099",
+                "filingDate": "2026-09-29",
+                "form": "8-K",
+                "items": ["1.02", "8.01"],
+                "primaryDocument": "nvda-20260929.htm",
+                "primaryDocDescription": "8-K",
+            }
+        ],
+    )
+    payload["filings"]["recent"]["acceptanceDateTime"] = ["2026-09-29T20:38:50.000Z"]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=payload)
+
+    connector = SECEdgarFilingsConnector(
+        ciks={"NVDA": "0001045810"},
+        transport=httpx.MockTransport(handler),
+        min_request_interval_seconds=0.0,
+    )
+    events = await connector.fetch_events()
+    assert len(events) == 1
+    assert events[0].severity == "high"
+    assert events[0].detected_at == datetime(2026, 9, 29, 20, 38, 50, tzinfo=timezone.utc)
+    assert ": 8-K [" not in events[0].summary
+    assert "NVDA SEC Form 8-K (Items: 1.02, 8.01) [" in events[0].summary
+

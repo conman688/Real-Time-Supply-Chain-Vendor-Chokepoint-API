@@ -262,6 +262,7 @@ def _parse_recent_filings(
 
     accession_numbers = _as_sequence(recent.get("accessionNumber"))
     filing_dates = _as_sequence(recent.get("filingDate"))
+    acceptance_dts = _as_sequence(recent.get("acceptanceDateTime"))
     forms = _as_sequence(recent.get("form"))
     items_col = _as_sequence(recent.get("items"))
     primary_docs = _as_sequence(recent.get("primaryDocument"))
@@ -296,6 +297,12 @@ def _parse_recent_filings(
             if raw_filing_date is not None and str(raw_filing_date).strip()
             else None
         )
+        raw_acceptance_dt = _col_at(acceptance_dts, idx)
+        acceptance_dt_str = (
+            str(raw_acceptance_dt).strip()
+            if raw_acceptance_dt is not None and str(raw_acceptance_dt).strip()
+            else None
+        )
 
         raw_primary_doc = _col_at(primary_docs, idx)
         primary_doc_str = (
@@ -324,7 +331,7 @@ def _parse_recent_filings(
         if item_tokens:
             summary_parts.append(f"(Items: {', '.join(item_tokens)})")
         summary_head = " ".join(summary_parts)
-        if primary_doc_desc:
+        if primary_doc_desc and primary_doc_desc.upper() not in {form_norm, f"FORM {form_norm}"}:
             summary = f"{summary_head}: {primary_doc_desc} [{filing_url}]"
         else:
             summary = f"{summary_head} [{filing_url}]"
@@ -341,7 +348,7 @@ def _parse_recent_filings(
                 company_name=company_name,
                 ticker=ticker,
                 country="US",
-                detected_at=_parse_filing_date(filing_date_str),
+                detected_at=_parse_filing_date(acceptance_dt_str or filing_date_str),
                 # Omit "dwell_days" and "unplanned_outage" so classify_anomaly_severity
                 # preserves SEC severity verbatim.
                 metrics={

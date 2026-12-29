@@ -274,7 +274,11 @@ async def _cli_main(
         for connector in connectors:
             events = await connector.fetch_events()
             anomalies = [
-                (ev.external_event_id, ev.logistics_node_name, classify_anomaly_severity(ev, cfg))
+                (
+                    ev.external_event_id,
+                    ev.logistics_node_name or ev.ticker or ev.company_name,
+                    classify_anomaly_severity(ev, cfg),
+                )
                 for ev in events
                 if classify_anomaly_severity(ev, cfg) is not None
             ]
