@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     # U.S. port vessel queue warning threshold (The Dwell public API).
     port_queue_warning_vessels: int = 5
 
+    # Taiwan Port of Kaohsiung (TIPC) live queue warning thresholds.
+    kaohsiung_anchorage_warning_vessels: int = 35
+    kaohsiung_arrival_warning_vessels: int = 80
+
     # Opt-in outbound alert webhook (Discord, Slack, or generic JSON).
     # Unset/empty by default so ingestion and tests never send external alerts.
     alert_webhook_url: str | None = None

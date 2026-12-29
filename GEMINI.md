@@ -21,12 +21,14 @@ app/
   models.py                # ORM models (Company, LogisticsNode, SupplierRelationship, DisruptionEvent, IngestionRun)
   schemas.py               # Pydantic v2 API & connector schemas (RawDisruptionPayload, discovery responses)
   connectors/
-    __init__.py            # Exports BaseConnector and all 5 built-in connector classes
+    __init__.py            # Exports BaseConnector and all 8 built-in connector classes
     base.py                # BaseConnector ABC contract (async def fetch_events)
+    elia_grid_congestion.py # Zero-key Belgian/Antwerp Elia CRI grid congestion connector
     ercot_grid_status.py   # Zero-key live ERCOT PRC/EEA grid stress connector
     mock_port_tracker.py   # Reference mock connector (ports + utility outage samples)
     nws_weather_alerts.py  # Zero-key NOAA/NWS active weather alerts connector
     sec_edgar_filings.py   # Zero-key SEC EDGAR submissions connector
+    twport_kaohsiung.py    # Zero-key TIPC Port of Kaohsiung live vessel/anchorage connector
     us_port_dwell.py       # Zero-key U.S. port dwell & vessel queue connector (The Dwell Data API)
     usgs_earthquakes.py    # Zero-key global USGS M4.5+ earthquake proximity connector
     README.md              # Built-in connectors & reverse-api-engineer capture/integration guide

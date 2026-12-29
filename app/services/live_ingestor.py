@@ -12,9 +12,11 @@ from app.config import Settings, get_settings
 from app.connectors import (
     BaseConnector,
     ERCOTGridStatusConnector,
+    EliaGridCongestionConnector,
     MockPortTrackerConnector,
     NWSWeatherAlertsConnector,
     SECEdgarFilingsConnector,
+    TWPortKaohsiungConnector,
     USGSEarthquakesConnector,
     USPortDwellConnector,
 )
@@ -32,6 +34,8 @@ CONNECTOR_REGISTRY: dict[str, type[BaseConnector]] = {
     "ercot_grid_status": ERCOTGridStatusConnector,
     "usgs_earthquakes": USGSEarthquakesConnector,
     "us_port_dwell": USPortDwellConnector,
+    "twport_kaohsiung": TWPortKaohsiungConnector,
+    "elia_grid_congestion": EliaGridCongestionConnector,
 }
 
 

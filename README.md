@@ -46,7 +46,7 @@ Protected endpoints (all `/v1/*` require `X-API-Key`, default local dev key `dev
 
 ## Connectors, Entity Resolution & On-Demand CLI
 
-`app/services/live_ingestor.py` exposes `CONNECTOR_REGISTRY` with six built-in `BaseConnector.fetch_events()` adapters:
+`app/services/live_ingestor.py` exposes `CONNECTOR_REGISTRY` with eight built-in `BaseConnector.fetch_events()` adapters:
 
 - `mock_port_tracker` (`MockPortTrackerConnector`) — Offline deterministic port dwell & ERCOT outage samples (default enabled).
 - `nws_weather_alerts` (`NWSWeatherAlertsConnector`) — Zero-key NOAA/NWS active weather alerts for `Port of Los Angeles` (`USLAX`) and `ERCOT Central Grid` (`ERCOT-C`).
@@ -54,6 +54,8 @@ Protected endpoints (all `/v1/*` require `X-API-Key`, default local dev key `dev
 - `ercot_grid_status` (`ERCOTGridStatusConnector`) — Zero-key live ERCOT Physical Responsive Capability (PRC) and Energy Emergency Alert (EEA) monitor for `ERCOT Central Grid` (`ERCOT-C`). Emits alerts only under reserve stress or non-normal states.
 - `usgs_earthquakes` (`USGSEarthquakesConnector`) — Zero-key global USGS M4.5+ earthquakes GeoJSON feed matched via Haversine distance to tracked chokepoint hubs across Taiwan, Japan, China, Korea, Singapore, Malaysia, India, the US, and Europe.
 - `us_port_dwell` (`USPortDwellConnector`) — Zero-key U.S. port container dwell days & vessel queues via [The Dwell Data API](https://the-dwell.com/api) (`Port of Los Angeles` / `USLAX` and `Port of Savannah` / `USSAV`).
+- `twport_kaohsiung` (`TWPortKaohsiungConnector`) — Zero-key Taiwan International Ports Corporation (TIPC) BIG5 XML anchorage & arrival forecast feeds for `Port of Kaohsiung` (`TWKHH`). Quiet below surge thresholds.
+- `elia_grid_congestion` (`EliaGridCongestionConnector`) — Zero-key Elia Open Data Congestion Risk Indicator (`ods183`) for Belgium's `Merksem` (Antwerp port) and `380kV` grid zones (`Port of Antwerp` / `BEANR`). Quiet when risk is `Low`.
 
 Incoming disruption payloads are matched to database `LogisticsNode` and `Company` records via `normalize_entity_name()` and `resolve_entities_with_confidence()` in `app/services/entity_resolver.py` (exact `hub_code`/`ticker`, legal-suffix-stripped normalized names, curated aliases, fuzzy matching, and free-text extraction).
 
