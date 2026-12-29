@@ -161,8 +161,9 @@ async def resolve_ticker_exposure(
 
         top_event = _pick_most_severe_alert(list(candidate_events.values()))
         active_alert: ActiveAlert | None = None
+        if candidate_events:
+            unique_active_event_ids.update(candidate_events.keys())
         if top_event is not None:
-            unique_active_event_ids.add(top_event.id)
             active_alert = ActiveAlert(
                 severity=top_event.severity,  # type: ignore[arg-type]
                 event_type=top_event.event_type,

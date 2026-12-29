@@ -164,23 +164,40 @@ class USPortDwellConnector(BaseConnector):
                         elif "rail" in label:
                             rail_dwell = float(raw_val)
 
-                # Use truck dwell as the baseline container dwell metric so nominal/threshold
-                # logic matches port dwell_days expectations while surfacing rail dwell too.
+                # Keep truck dwell as metrics["dwell_days"] for threshold/API consistency
+                # while explicitly flagging elevated rail dwell and monthly data age/staleness.
                 primary_dwell = truck_dwell if truck_dwell is not None else rail_dwell
                 if primary_dwell is None:
                     continue
-                rail_note = f", rail dwell {rail_dwell:.2f} days" if rail_dwell is not None else ""
+                age_days = max(0, (datetime.now(timezone.utc) - detected_at).days)
+                is_stale = age_days > 45
+                rail_elevated = (
+                    rail_dwell is not None
+                    and rail_dwell >= self._settings.port_critical_dwell_threshold_days
+                )
+                rail_note = ""
+                if rail_dwell is not None:
+                    rail_note = (
+                        f", rail dwell {rail_dwell:.2f} days (ELEVATED)"
+                        if rail_elevated
+                        else f", rail dwell {rail_dwell:.2f} days"
+                    )
+                stale_note = f" [stale: {age_days}d old]" if is_stale else ""
                 summary = (
                     f"{node_name} average container dwell: {primary_dwell:.2f} days (truck)"
-                    f"{rail_note} (as of {data_through or 'latest'}). "
+                    f"{rail_note} (as of {data_through or 'latest'}){stale_note}. "
                     f"Source: The Dwell ({page_url})"
                 )
+                explicit_severity: SeverityLevel | None = None
+                if rail_elevated:
+                    explicit_severity = "medium" if is_stale else "high"
                 events.append(
                     RawDisruptionPayload(
                         source=self.source_name,
                         external_event_id=f"dwell-{hub_code.lower()}-{data_through or 'latest'}",
                         event_type="port_congestion",
                         summary=summary,
+                        severity=explicit_severity,
                         logistics_node_name=node_name,
                         hub_code=hub_code,
                         country="US",
@@ -189,12 +206,17 @@ class USPortDwellConnector(BaseConnector):
                             "dwell_days": primary_dwell,
                             "truck_dwell_days": truck_dwell,
                             "rail_dwell_days": rail_dwell,
+                            "rail_elevated": rail_elevated,
+                            "age_days": age_days,
+                            "is_stale": is_stale,
                         },
                         raw_payload={
                             "id": series_id,
                             "data_through": data_through,
                             "page_url": page_url,
                             "attribution": "The Dwell (the-dwell.com)",
+                            "age_days": age_days,
+                            "is_stale": is_stale,
                             "values": values,
                         },
                     )

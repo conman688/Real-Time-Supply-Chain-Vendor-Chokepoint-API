@@ -395,7 +395,14 @@ class SECEdgarFilingsConnector(BaseConnector):
         settings: Settings | None = None,
         min_request_interval_seconds: float = 0.11,
     ) -> None:
-        raw_ciks = DEFAULT_SEC_CIKS if ciks is None else ciks
+        if ciks is not None:
+            raw_ciks = ciks
+        elif settings is not None and settings.sec_use_extended_watchlist:
+            from app.services.watchlist_catalog import EXTENDED_SEC_CIKS
+
+            raw_ciks = EXTENDED_SEC_CIKS
+        else:
+            raw_ciks = DEFAULT_SEC_CIKS
         self._ciks: dict[str, str] = {}
         for ticker, cik in raw_ciks.items():
             ticker_norm = str(ticker).strip().upper()
@@ -439,6 +446,7 @@ class SECEdgarFilingsConnector(BaseConnector):
         }
         all_events: list[RawDisruptionPayload] = []
 
+        now_utc = datetime.now(timezone.utc)
         for ticker, cik_padded in self._ciks.items():
             await self._respect_rate_limit()
             url = SEC_SUBMISSIONS_URL_TEMPLATE.format(cik=cik_padded)
@@ -454,15 +462,21 @@ class SECEdgarFilingsConnector(BaseConnector):
                     f"Expected JSON object from SEC EDGAR submissions for {ticker} ({cik_padded})."
                 )
 
-            all_events.extend(
-                _parse_recent_filings(
-                    ticker,
-                    cik_padded,
-                    payload,
-                    max_filings=cfg.sec_max_filings_per_ticker,
-                    source_name=self.source_name,
-                )
+            parsed_events = _parse_recent_filings(
+                ticker,
+                cik_padded,
+                payload,
+                max_filings=cfg.sec_max_filings_per_ticker,
+                source_name=self.source_name,
             )
+            for ev in parsed_events:
+                if not cfg.sec_include_low_severity and ev.severity == "low":
+                    continue
+                if cfg.sec_max_filing_age_days is not None:
+                    age_days = (now_utc - ev.detected_at).days
+                    if age_days > cfg.sec_max_filing_age_days:
+                        continue
+                all_events.append(ev)
 
         return all_events
 

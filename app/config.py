@@ -68,6 +68,10 @@ class Settings(BaseSettings):
     sec_user_agent: str = "SupplyChainChokepointAPI/0.1 (contact@example.com)"
     http_timeout_seconds: float = 15.0
     sec_max_filings_per_ticker: int = 10
+    # Optional SEC signal-hygiene controls (defaults keep all filings for backward compatibility).
+    sec_include_low_severity: bool = True
+    sec_max_filing_age_days: int | None = None
+    sec_use_extended_watchlist: bool = False
 
 
 @lru_cache(maxsize=1)

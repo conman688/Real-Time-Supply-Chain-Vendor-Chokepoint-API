@@ -96,11 +96,15 @@ def classify_anomaly_severity(
 
     if "dwell_days" in metrics:
         dwell_days = float(metrics["dwell_days"])
-        if dwell_days <= cfg.port_dwell_threshold_days:
+        rail_dwell = float(metrics.get("rail_dwell_days") or 0.0)
+        effective_dwell = max(dwell_days, rail_dwell)
+        if effective_dwell <= cfg.port_dwell_threshold_days:
             return None
-        if dwell_days >= cfg.port_critical_dwell_threshold_days:
+        if metrics.get("is_stale") is True:
+            return "medium"
+        if effective_dwell >= cfg.port_critical_dwell_threshold_days:
             return "critical"
-        if dwell_days >= cfg.port_high_dwell_threshold_days:
+        if effective_dwell >= cfg.port_high_dwell_threshold_days:
             return "high"
         return "medium"
 
