@@ -5,8 +5,8 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
-from sqlalchemy import func, select
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, status
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -18,11 +18,13 @@ from app.schemas import (
     CompaniesResponse,
     CompanyRead,
     ExposureResponse,
+    HealthResponse,
     IngestionRunRead,
     IngestionRunsResponse,
     LogisticsNodeRead,
     NodesResponse,
     RawDisruptionPayload,
+    SchedulerStatus,
     SeverityLevel,
     WebhookIngestRequest,
     WebhookIngestResponse,
@@ -34,6 +36,7 @@ from app.services.live_ingestor import (
     infer_event_type_and_severity,
     persist_disruption,
 )
+from app.services.scheduler import IngestionScheduler
 
 
 def verify_api_key(
@@ -50,15 +53,21 @@ def verify_api_key(
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI):
+async def lifespan(application: FastAPI):
     settings = get_settings()
     await init_db()
     if settings.auto_seed_mock_data:
         session_factory = get_session_factory()
         async with session_factory() as session:
             await seed_mock_data(session, only_if_empty=True)
-    yield
-    await dispose_engine()
+    scheduler = IngestionScheduler(settings=settings)
+    application.state.scheduler = scheduler
+    scheduler.start()
+    try:
+        yield
+    finally:
+        await scheduler.stop()
+        await dispose_engine()
 
 
 def create_app() -> FastAPI:
@@ -72,6 +81,42 @@ def create_app() -> FastAPI:
         ),
         lifespan=lifespan,
     )
+    application.state.scheduler = IngestionScheduler(settings=settings)
+
+    @application.get(
+        "/health",
+        response_model=HealthResponse,
+        summary="Unauthenticated readiness probe for database and scheduler status",
+    )
+    async def health_check(
+        response: Response,
+        session: AsyncSession = Depends(get_db),
+        cfg: Settings = Depends(get_settings),
+    ) -> HealthResponse:
+        db_ok = True
+        try:
+            await session.execute(text("SELECT 1"))
+        except Exception:
+            db_ok = False
+            response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+
+        sched: IngestionScheduler | None = getattr(application.state, "scheduler", None)
+        sched_status = (
+            sched.status()
+            if sched is not None
+            else SchedulerStatus(
+                enabled=cfg.live_ingestion_enabled,
+                running=False,
+                interval_seconds=cfg.ingestion_poll_interval_seconds,
+                cycles_completed=0,
+            )
+        )
+        return HealthResponse(
+            status="ok" if db_ok else "degraded",
+            database="ok" if db_ok else "error",
+            live_ingestion_enabled=cfg.live_ingestion_enabled,
+            scheduler=sched_status,
+        )
 
     @application.get(
         "/v1/exposure/{ticker}",

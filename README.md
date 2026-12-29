@@ -29,9 +29,12 @@ docker compose up --build
 
 Override defaults (`API_KEY`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `API_PORT`, `LIVE_INGESTION_ENABLED`, `ENABLED_CONNECTORS`) via `.env` or shell environment variables. Container healthchecks probe `http://127.0.0.1:8000/openapi.json` via Python `urllib.request`.
 
-## Endpoints (all require `X-API-Key`)
+## Endpoints
 
-Default local dev key: `dev-chokepoint-key` (override via `API_KEY` env var).
+Unauthenticated probe:
+- `GET /health` — Readiness check verifying database connectivity (`SELECT 1`) and reporting opt-in scheduler status (returns `503` when DB is degraded; never exposes secrets).
+
+Protected endpoints (all `/v1/*` require `X-API-Key`, default local dev key `dev-chokepoint-key`):
 
 - `GET /v1/exposure/{ticker}` — Multi-tier upstream dependency graph, active alerts, and weighted chokepoint risk score.
 - `GET /v1/alerts/feed?min_severity=high&sector=Semiconductors` — Active disruption feed mapped to affected tickers and sectors.
@@ -72,7 +75,9 @@ See [app/connectors/README.md](app/connectors/README.md) and [GEMINI.md](GEMINI.
 |---|---|---|
 | `DATABASE_URL` | `sqlite+aiosqlite:///./chokepoint.db` | Async DB URL (`postgres://` / `postgresql://` normalized to `postgresql+asyncpg://`). |
 | `API_KEY` | `dev-chokepoint-key` | Required `X-API-Key` header for all `/v1/*` routes. |
-| `LIVE_INGESTION_ENABLED` | `false` | Keeps live external polling disabled by default. |
+| `LIVE_INGESTION_ENABLED` | `false` | Enables the opt-in background `IngestionScheduler` during FastAPI lifespan. |
+| `INGESTION_POLL_INTERVAL_SECONDS` | `900.0` | Poll interval (seconds) when `LIVE_INGESTION_ENABLED=true`. |
+| `SCHEDULER_RUN_ON_STARTUP` | `false` | Run one ingestion cycle immediately on startup when enabled. |
 | `AUTO_SEED_MOCK_DATA` | `true` | Seeds `NVDA`, `AAPL`, `TSLA` supply chains on empty DB startup. |
 | `ENABLED_CONNECTORS` | `mock_port_tracker` | Comma-separated `CONNECTOR_REGISTRY` keys loaded by `build_default_connectors()`. |
 | `HTTP_USER_AGENT` | `SupplyChainChokepointAPI/0.1 (contact@example.com)` | `User-Agent` sent to NOAA/NWS API. |
@@ -82,6 +87,16 @@ See [app/connectors/README.md](app/connectors/README.md) and [GEMINI.md](GEMINI.
 | `PORT_DWELL_THRESHOLD_DAYS` | `3.5` | Baseline port dwell anomaly threshold. |
 | `PORT_HIGH_DWELL_THRESHOLD_DAYS` | `4.0` | High-severity port dwell threshold. |
 | `PORT_CRITICAL_DWELL_THRESHOLD_DAYS` | `6.0` | Critical-severity port dwell threshold. |
+
+## Database Migrations (Alembic)
+
+```bash
+# Apply migrations to DATABASE_URL (or default SQLite ./chokepoint.db)
+alembic upgrade head
+
+# Roll back the initial revision
+alembic downgrade base
+```
 
 ## Testing & CI
 

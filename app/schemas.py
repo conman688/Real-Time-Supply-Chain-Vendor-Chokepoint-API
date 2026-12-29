@@ -228,3 +228,28 @@ class LogisticsNodeRead(BaseModel):
 class NodesResponse(BaseModel):
     count: int
     nodes: list[LogisticsNodeRead]
+
+
+class SchedulerStatus(BaseModel):
+    enabled: bool
+    running: bool
+    interval_seconds: float
+    cycles_completed: int
+    last_error: str | None = None
+    last_run_at: datetime | None = None
+
+    @field_validator("last_run_at", mode="after")
+    @classmethod
+    def _normalize_last_run(cls, v: datetime | None) -> datetime | None:
+        return _ensure_utc(v) if v is not None else None
+
+    @field_serializer("last_run_at")
+    def _serialize_last_run(self, v: datetime | None) -> str | None:
+        return _format_utc_z(v) if v is not None else None
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok", "degraded"]
+    database: Literal["ok", "error"]
+    live_ingestion_enabled: bool
+    scheduler: SchedulerStatus

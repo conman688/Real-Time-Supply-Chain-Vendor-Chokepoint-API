@@ -32,9 +32,16 @@ app/
     graph_resolver.py      # Multi-tier BFS traversal + weighted chokepoint risk score
     ingestion_mock.py      # Idempotent seeder for NVDA, AAPL, TSLA
     live_ingestor.py       # CONNECTOR_REGISTRY, anomaly rules, persistence, CLI entrypoint
+    scheduler.py           # Opt-in single-flight asyncio IngestionScheduler
+alembic/
+  env.py                   # Async Alembic environment (SQLite batch mode + PostgreSQL asyncpg)
+  versions/
+    0001_initial_schema.py # Baseline migration matching app/models.py
+alembic.ini                # Alembic configuration
 tests/
   test_exposure_api.py             # End-to-end async pytest suite (preserve exact contract)
   test_connectors_and_resolver.py  # Offline connector, entity resolver, registry & discovery API tests
+  test_scheduler_and_migrations.py # /health, IngestionScheduler lifecycle, and Alembic migration tests
 Dockerfile                 # Slim Python 3.12 container image (single-worker uvicorn, /openapi.json healthcheck)
 docker-compose.yml         # Optional PostgreSQL 16 (asyncpg) + FastAPI local stack
 pyproject.toml             # Package metadata, runtime/dev dependencies, pytest config
@@ -114,6 +121,10 @@ python -m app.services.live_ingestor
 
 # Run full async test suite (offline, SQLite + MockTransport)
 pytest -v
+
+# Apply or roll back Alembic schema migrations
+alembic upgrade head
+alembic downgrade base
 
 # Validate or run PostgreSQL 16 (asyncpg) + FastAPI Docker Compose stack
 docker compose config

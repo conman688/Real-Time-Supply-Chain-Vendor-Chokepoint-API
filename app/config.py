@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     # Keep live external connector polling disabled by default.
     live_ingestion_enabled: bool = False
 
+    # Background polling settings (only active when LIVE_INGESTION_ENABLED=true).
+    ingestion_poll_interval_seconds: float = 900.0
+    scheduler_run_on_startup: bool = False
+
     # Populate NVDA, AAPL, TSLA sample supply chains when DB starts empty.
     auto_seed_mock_data: bool = True
 
