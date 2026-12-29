@@ -11,9 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings, get_settings
 from app.connectors import (
     BaseConnector,
+    ERCOTGridStatusConnector,
     MockPortTrackerConnector,
     NWSWeatherAlertsConnector,
     SECEdgarFilingsConnector,
+    USGSEarthquakesConnector,
 )
 from app.database import dispose_engine, get_session_factory, init_db
 from app.models import Company, DisruptionEvent, IngestionRun, LogisticsNode
@@ -25,6 +27,8 @@ CONNECTOR_REGISTRY: dict[str, type[BaseConnector]] = {
     "mock_port_tracker": MockPortTrackerConnector,
     "nws_weather_alerts": NWSWeatherAlertsConnector,
     "sec_edgar_filings": SECEdgarFilingsConnector,
+    "ercot_grid_status": ERCOTGridStatusConnector,
+    "usgs_earthquakes": USGSEarthquakesConnector,
 }
 
 

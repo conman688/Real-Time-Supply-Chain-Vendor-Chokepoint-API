@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     port_high_dwell_threshold_days: float = 4.0
     port_critical_dwell_threshold_days: float = 6.0
 
+    # ERCOT Physical Responsive Capability (MW) reserve thresholds.
+    ercot_prc_warning_mw: float = 3000.0
+    ercot_prc_high_mw: float = 2300.0
+    ercot_prc_critical_mw: float = 1500.0
+
     # Comma-separated connector keys loaded by build_default_connectors().
     # Opt into external zero-key connectors explicitly (e.g. "mock_port_tracker,nws_weather_alerts,sec_edgar_filings").
     enabled_connectors: str = "mock_port_tracker"

@@ -923,14 +923,20 @@ async def test_sec_connector_idempotent_dedup_on_accession_number(isolated_db_se
 
 
 def test_connector_registry_exports_and_class_identity() -> None:
+    from app.connectors import ERCOTGridStatusConnector, USGSEarthquakesConnector
+
     assert set(CONNECTOR_REGISTRY.keys()) == {
         "mock_port_tracker",
         "nws_weather_alerts",
         "sec_edgar_filings",
+        "ercot_grid_status",
+        "usgs_earthquakes",
     }
     assert CONNECTOR_REGISTRY["mock_port_tracker"] is MockPortTrackerConnector
     assert CONNECTOR_REGISTRY["nws_weather_alerts"] is NWSWeatherAlertsConnector
     assert CONNECTOR_REGISTRY["sec_edgar_filings"] is SECEdgarFilingsConnector
+    assert CONNECTOR_REGISTRY["ercot_grid_status"] is ERCOTGridStatusConnector
+    assert CONNECTOR_REGISTRY["usgs_earthquakes"] is USGSEarthquakesConnector
     for cls in CONNECTOR_REGISTRY.values():
         assert issubclass(cls, BaseConnector)
 

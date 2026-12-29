@@ -21,11 +21,13 @@ app/
   models.py                # ORM models (Company, LogisticsNode, SupplierRelationship, DisruptionEvent, IngestionRun)
   schemas.py               # Pydantic v2 API & connector schemas (RawDisruptionPayload, discovery responses)
   connectors/
-    __init__.py            # Exports BaseConnector, MockPortTrackerConnector, NWSWeatherAlertsConnector, SECEdgarFilingsConnector
+    __init__.py            # Exports BaseConnector and all 5 built-in connector classes
     base.py                # BaseConnector ABC contract (async def fetch_events)
+    ercot_grid_status.py   # Zero-key live ERCOT PRC/EEA grid stress connector
     mock_port_tracker.py   # Reference mock connector (ports + utility outage samples)
     nws_weather_alerts.py  # Zero-key NOAA/NWS active weather alerts connector
     sec_edgar_filings.py   # Zero-key SEC EDGAR submissions connector
+    usgs_earthquakes.py    # Zero-key global USGS M4.5+ earthquake proximity connector
     README.md              # Built-in connectors & reverse-api-engineer capture/integration guide
   services/
     entity_resolver.py     # normalize_entity_name() + resolve_entities_with_confidence()
@@ -62,6 +64,8 @@ pyproject.toml             # Package metadata, runtime/dev dependencies, pytest 
   - `mock_port_tracker` → `MockPortTrackerConnector` (default offline deterministic samples)
   - `nws_weather_alerts` → `NWSWeatherAlertsConnector` (zero-key NOAA/NWS alerts for `Port of Los Angeles` / `USLAX` and `ERCOT Central Grid` / `ERCOT-C`)
   - `sec_edgar_filings` → `SECEdgarFilingsConnector` (zero-key SEC EDGAR submissions for `NVDA`, `AAPL`, `TSLA`, rate-limited to `<= 10 req/s`, deduped on `accessionNumber`)
+  - `ercot_grid_status` → `ERCOTGridStatusConnector` (zero-key live ERCOT PRC/EEA reserve stress feed for `ERCOT Central Grid` / `ERCOT-C`; quiet when grid is normal)
+  - `usgs_earthquakes` → `USGSEarthquakesConnector` (zero-key global USGS M4.5+ GeoJSON feed matched via Haversine radius to all 8 chokepoint hubs)
 - **Offline testability:** External connectors accept optional `client: httpx.AsyncClient | None` and `transport: httpx.AsyncBaseTransport | httpx.BaseTransport | None` kwargs so unit tests can inject `httpx.MockTransport` without live network calls.
 - **Settings (`app/config.py`):**
   - `ENABLED_CONNECTORS` (default `"mock_port_tracker"`): Comma-separated `CONNECTOR_REGISTRY` keys loaded by `build_default_connectors()`.
