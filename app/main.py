@@ -26,6 +26,8 @@ from app.schemas import (
     RawDisruptionPayload,
     SchedulerStatus,
     SeverityLevel,
+    ShockSimulationRequest,
+    ShockSimulationResponse,
     WebhookIngestRequest,
     WebhookIngestResponse,
 )
@@ -37,6 +39,7 @@ from app.services.live_ingestor import (
     persist_disruption,
 )
 from app.services.scheduler import IngestionScheduler
+from app.services.shock_simulator import simulate_shock
 
 
 def verify_api_key(
@@ -388,6 +391,38 @@ def create_app() -> FastAPI:
             for node, active_count, linked_count in rows
         ]
         return NodesResponse(count=len(nodes), nodes=nodes)
+
+    @application.post(
+        "/v1/simulate/shock",
+        response_model=ShockSimulationResponse,
+        summary="Simulate a hypothetical node or supplier disruption (read-only)",
+        dependencies=[Depends(verify_api_key)],
+    )
+    async def run_shock_simulation(
+        body: ShockSimulationRequest,
+        session: AsyncSession = Depends(get_db),
+    ) -> ShockSimulationResponse:
+        has_any_target = any(
+            [
+                any(x.strip() for x in body.node_names),
+                any(x.strip() for x in body.hub_codes),
+                any(x.strip() for x in body.company_names),
+                any(x.strip() for x in body.tickers),
+            ]
+        )
+        if not has_any_target:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Provide at least one target in node_names, hub_codes, company_names, or tickers.",
+            )
+
+        result = await simulate_shock(session, body)
+        if not result.resolved_nodes and not result.resolved_companies:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"No matching nodes or companies found for targets: {result.unresolved_targets}",
+            )
+        return result
 
     return application
 

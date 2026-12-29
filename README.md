@@ -41,6 +41,7 @@ Protected endpoints (all `/v1/*` require `X-API-Key`, default local dev key `dev
 - `GET /v1/companies` — Tracked companies and their `primary_node` (optional filters: `entity_type`, `sector`, `has_ticker`).
 - `GET /v1/nodes` — Tracked logistics chokepoint nodes with `active_disruptions_count` and `linked_companies_count` (optional filters: `node_type`, `country`).
 - `POST /v1/ingest/webhook` — Accepts raw unstructured or connector-normalized disruption payloads and resolves them to matching logistics nodes / companies via `entity_resolver.py`.
+- `POST /v1/simulate/shock` — Read-only "what-if" blast-radius simulator that ranks affected stocks by `risk_delta` for hypothetical port, hub, or supplier outages without writing to the database.
 - `GET /v1/ingestion/runs` — Observability log of recent connector ingestion runs.
 
 ## Connectors, Entity Resolution & On-Demand CLI

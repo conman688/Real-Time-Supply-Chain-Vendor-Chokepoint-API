@@ -35,6 +35,7 @@ app/
     ingestion_mock.py      # Idempotent seeder for NVDA, AAPL, TSLA
     live_ingestor.py       # CONNECTOR_REGISTRY, anomaly rules, persistence, CLI entrypoint
     scheduler.py           # Opt-in single-flight asyncio IngestionScheduler
+    shock_simulator.py     # Read-only counterfactual blast-radius simulator (POST /v1/simulate/shock)
     watchlist_catalog.py   # Opt-in 18-ticker, 14-hub shared chokepoint graph loader & EXTENDED_SEC_CIKS
 alembic/
   env.py                   # Async Alembic environment (SQLite batch mode + PostgreSQL asyncpg)

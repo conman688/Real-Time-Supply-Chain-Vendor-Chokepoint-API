@@ -253,3 +253,48 @@ class HealthResponse(BaseModel):
     database: Literal["ok", "error"]
     live_ingestion_enabled: bool
     scheduler: SchedulerStatus
+
+
+class ShockSimulationRequest(BaseModel):
+    """Counterfactual 'what-if' disruption request (read-only; never persists)."""
+
+    node_names: list[str] = Field(default_factory=list)
+    hub_codes: list[str] = Field(default_factory=list)
+    company_names: list[str] = Field(default_factory=list)
+    tickers: list[str] = Field(default_factory=list)
+    severity: SeverityLevel = "high"
+    event_type: str = Field(default="simulated_outage", min_length=1, max_length=80)
+    sector: str | None = None
+
+
+class SimulatedDependencyHit(BaseModel):
+    entity_name: str
+    tier: int = Field(ge=1)
+    dependency_category: str
+    estimated_revenue_impact_pct: float = Field(ge=0.0, le=100.0)
+    port_or_hub: str | None = None
+
+
+class SimulatedTickerImpact(BaseModel):
+    ticker: str
+    company_name: str
+    sector: str | None = None
+    baseline_risk: float = Field(ge=0.0, le=1.0)
+    simulated_risk: float = Field(ge=0.0, le=1.0)
+    risk_delta: float = Field(ge=0.0, le=1.0)
+    baseline_active_disruptions: int = Field(ge=0)
+    simulated_active_disruptions: int = Field(ge=0)
+    exposed_revenue_impact_pct: float = Field(ge=0.0, le=100.0)
+    impacted_dependencies: list[SimulatedDependencyHit] = Field(default_factory=list)
+
+
+class ShockSimulationResponse(BaseModel):
+    """Ranked before/after blast-radius estimate for a hypothetical shock."""
+
+    severity: SeverityLevel
+    event_type: str
+    resolved_nodes: list[str]
+    resolved_companies: list[str]
+    unresolved_targets: list[str]
+    affected_tickers_count: int
+    impacts: list[SimulatedTickerImpact]
