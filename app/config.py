@@ -46,6 +46,15 @@ class Settings(BaseSettings):
     ercot_prc_high_mw: float = 2300.0
     ercot_prc_critical_mw: float = 1500.0
 
+    # U.S. port vessel queue warning threshold (The Dwell public API).
+    port_queue_warning_vessels: int = 5
+
+    # Opt-in outbound alert webhook (Discord, Slack, or generic JSON).
+    # Unset/empty by default so ingestion and tests never send external alerts.
+    alert_webhook_url: str | None = None
+    alert_webhook_format: str = "auto"  # auto | discord | slack | generic
+    alert_min_severity: str = "high"
+
     # Comma-separated connector keys loaded by build_default_connectors().
     # Opt into external zero-key connectors explicitly (e.g. "mock_port_tracker,nws_weather_alerts,sec_edgar_filings").
     enabled_connectors: str = "mock_port_tracker"

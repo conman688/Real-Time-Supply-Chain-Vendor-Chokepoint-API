@@ -27,9 +27,11 @@ app/
     mock_port_tracker.py   # Reference mock connector (ports + utility outage samples)
     nws_weather_alerts.py  # Zero-key NOAA/NWS active weather alerts connector
     sec_edgar_filings.py   # Zero-key SEC EDGAR submissions connector
+    us_port_dwell.py       # Zero-key U.S. port dwell & vessel queue connector (The Dwell Data API)
     usgs_earthquakes.py    # Zero-key global USGS M4.5+ earthquake proximity connector
     README.md              # Built-in connectors & reverse-api-engineer capture/integration guide
   services/
+    alert_notifier.py      # Opt-in outbound Discord/Slack/generic webhook alert dispatcher
     entity_resolver.py     # normalize_entity_name() + resolve_entities_with_confidence()
     graph_resolver.py      # Multi-tier BFS traversal + weighted chokepoint risk score
     ingestion_mock.py      # Idempotent seeder for NVDA, AAPL, TSLA

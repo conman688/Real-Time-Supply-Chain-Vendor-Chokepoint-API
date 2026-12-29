@@ -5,6 +5,7 @@ from app.connectors.ercot_grid_status import ERCOTGridStatusConnector
 from app.connectors.mock_port_tracker import MockPortTrackerConnector
 from app.connectors.nws_weather_alerts import NWSWeatherAlertsConnector
 from app.connectors.sec_edgar_filings import SECEdgarFilingsConnector
+from app.connectors.us_port_dwell import USPortDwellConnector
 from app.connectors.usgs_earthquakes import USGSEarthquakesConnector
 
 __all__ = [
@@ -14,4 +15,5 @@ __all__ = [
     "NWSWeatherAlertsConnector",
     "SECEdgarFilingsConnector",
     "USGSEarthquakesConnector",
+    "USPortDwellConnector",
 ]

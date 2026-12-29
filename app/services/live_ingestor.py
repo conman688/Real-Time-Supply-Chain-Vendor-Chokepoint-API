@@ -16,10 +16,12 @@ from app.connectors import (
     NWSWeatherAlertsConnector,
     SECEdgarFilingsConnector,
     USGSEarthquakesConnector,
+    USPortDwellConnector,
 )
 from app.database import dispose_engine, get_session_factory, init_db
 from app.models import Company, DisruptionEvent, IngestionRun, LogisticsNode
 from app.schemas import RawDisruptionPayload, SeverityLevel, WebhookIngestRequest
+from app.services.alert_notifier import send_alert_notification
 from app.services.entity_resolver import resolve_entities_with_confidence
 
 
@@ -29,6 +31,7 @@ CONNECTOR_REGISTRY: dict[str, type[BaseConnector]] = {
     "sec_edgar_filings": SECEdgarFilingsConnector,
     "ercot_grid_status": ERCOTGridStatusConnector,
     "usgs_earthquakes": USGSEarthquakesConnector,
+    "us_port_dwell": USPortDwellConnector,
 }
 
 
@@ -247,13 +250,36 @@ async def run_ingestion(
                 severity = classify_anomaly_severity(item, cfg)
                 if severity is None:
                     continue
-                _event, created = await persist_disruption(
+                event, created = await persist_disruption(
                     session,
                     payload=item,
                     severity=severity,
                 )
                 if created:
                     ingested += 1
+                    if cfg.alert_webhook_url:
+                        node_name = None
+                        company_name = None
+                        if event.logistics_node_id is not None:
+                            node_res = await session.execute(
+                                select(LogisticsNode.name).where(
+                                    LogisticsNode.id == event.logistics_node_id
+                                )
+                            )
+                            node_name = node_res.scalar_one_or_none()
+                        if event.affected_company_id is not None:
+                            comp_res = await session.execute(
+                                select(Company.name).where(
+                                    Company.id == event.affected_company_id
+                                )
+                            )
+                            company_name = comp_res.scalar_one_or_none()
+                        await send_alert_notification(
+                            event,
+                            settings=cfg,
+                            node_name=node_name,
+                            company_name=company_name,
+                        )
             run.disruptions_ingested = ingested
             run.status = "success"
         except Exception as exc:  # pragma: no cover - verified in error handling path

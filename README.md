@@ -46,13 +46,14 @@ Protected endpoints (all `/v1/*` require `X-API-Key`, default local dev key `dev
 
 ## Connectors, Entity Resolution & On-Demand CLI
 
-`app/services/live_ingestor.py` exposes `CONNECTOR_REGISTRY` with five built-in `BaseConnector.fetch_events()` adapters:
+`app/services/live_ingestor.py` exposes `CONNECTOR_REGISTRY` with six built-in `BaseConnector.fetch_events()` adapters:
 
 - `mock_port_tracker` (`MockPortTrackerConnector`) — Offline deterministic port dwell & ERCOT outage samples (default enabled).
 - `nws_weather_alerts` (`NWSWeatherAlertsConnector`) — Zero-key NOAA/NWS active weather alerts for `Port of Los Angeles` (`USLAX`) and `ERCOT Central Grid` (`ERCOT-C`).
 - `sec_edgar_filings` (`SECEdgarFilingsConnector`) — Zero-key SEC EDGAR recent submissions (`8-K`, `10-K`, `10-Q`) for `NVDA`, `AAPL`, and `TSLA`, rate-limited to `<= 10 req/s` and deduped on `accessionNumber`.
 - `ercot_grid_status` (`ERCOTGridStatusConnector`) — Zero-key live ERCOT Physical Responsive Capability (PRC) and Energy Emergency Alert (EEA) monitor for `ERCOT Central Grid` (`ERCOT-C`). Emits alerts only under reserve stress or non-normal states.
-- `usgs_earthquakes` (`USGSEarthquakesConnector`) — Zero-key global USGS M4.5+ earthquakes GeoJSON feed matched via Haversine distance to tracked chokepoint hubs across Taiwan, Japan, China, the US, and Europe.
+- `usgs_earthquakes` (`USGSEarthquakesConnector`) — Zero-key global USGS M4.5+ earthquakes GeoJSON feed matched via Haversine distance to tracked chokepoint hubs across Taiwan, Japan, China, Korea, Singapore, Malaysia, India, the US, and Europe.
+- `us_port_dwell` (`USPortDwellConnector`) — Zero-key U.S. port container dwell days & vessel queues via [The Dwell Data API](https://the-dwell.com/api) (`Port of Los Angeles` / `USLAX` and `Port of Savannah` / `USSAV`).
 
 Incoming disruption payloads are matched to database `LogisticsNode` and `Company` records via `normalize_entity_name()` and `resolve_entities_with_confidence()` in `app/services/entity_resolver.py` (exact `hub_code`/`ticker`, legal-suffix-stripped normalized names, curated aliases, fuzzy matching, and free-text extraction).
 
@@ -93,6 +94,10 @@ See [app/connectors/README.md](app/connectors/README.md) and [GEMINI.md](GEMINI.
 | `PORT_DWELL_THRESHOLD_DAYS` | `3.5` | Baseline port dwell anomaly threshold. |
 | `PORT_HIGH_DWELL_THRESHOLD_DAYS` | `4.0` | High-severity port dwell threshold. |
 | `PORT_CRITICAL_DWELL_THRESHOLD_DAYS` | `6.0` | Critical-severity port dwell threshold. |
+| `PORT_QUEUE_WARNING_VESSELS` | `5` | Minimum awaiting-berth vessels to trigger a port queue alert. |
+| `ALERT_WEBHOOK_URL` | unset | Opt-in outbound Discord, Slack, or generic JSON webhook URL for new high/critical alerts. |
+| `ALERT_WEBHOOK_FORMAT` | `auto` | Payload format: `auto`, `discord`, `slack`, or `generic`. |
+| `ALERT_MIN_SEVERITY` | `high` | Minimum severity required to send outbound webhook alerts. |
 
 ## Database Migrations (Alembic)
 
